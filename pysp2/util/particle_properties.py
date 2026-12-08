@@ -270,11 +270,19 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
     PkHt_ch0 = particle_ds['PkHt_ch0'].values
     scat_sat = PkHt_ch0 > DMTGlobal.ScatMaxPeakHt1
     ScatPos[scat_sat] = particle_ds['PkPos_ch4'].values[scat_sat]
+    
+    #Calculate lag-time to detect bare soot cores
+    LagTime = IncandPos - ScatPos
+    LagTime = np.where(incand_accept, LagTime, np.nan)
+    LagTime = np.where(scatter_accept, LagTime, np.nan)
 
     NumFracBC = np.zeros_like(time_bins[:-1])
     NumFracBCSat = np.zeros_like(time_bins[:-1])
     NumConcScat1 = np.zeros_like(time_bins[:-1])
     NumConcIncan2 = np.zeros_like(time_bins[:-1])
+    
+    NumConcIncanBare = np.zeros_like(time_bins[:-1])
+    
     NumConcIncanScat = np.zeros_like(time_bins[:-1])
     NumConcIncanSat = np.zeros_like(time_bins[:-1])
     NumConcScatSat = np.zeros_like(time_bins[:-1])
@@ -285,7 +293,7 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
     MassIncand2Sat = np.zeros_like(time_bins[:-1])
     if leo_fits:
         leo_IncandScatNumEnsemble = np.zeros((len(time_bins[:-1]), num_bins, num_bins))
-
+    
     for t in range(len(time_bins) - 1):
         parts_time = np.logical_and(
             time_wave >= time_bins[t], time_wave <= time_bins[t + 1])
@@ -368,40 +376,43 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
 
         scat_parts = np.logical_and(scatter_accept, parts_time)
         incan_parts = np.logical_and(incand_accept, parts_time)
-        #ConcIncanCycle = OneOfEvery * np.sum(incan_parts)
-        ConcIncanCycle = np.sum(np.multiply(OneOfEvery, incan_parts))
-        #ConcTotalCycle = OneOfEvery * np.sum(np.logical_or(incan_parts, scat_parts))
+        bare_incan_parts = np.logical_and(LagTime <= 4, parts_time) 
+
+        ConcIncanCycle = np.sum(np.multiply(OneOfEvery, bare_incan_parts))
+        
+        ConcBareIncanCycle = np.sum(np.multiply(OneOfEvery, incan_parts))
+
         bl_any_particle = np.logical_or(incan_parts, scat_parts)
         ConcTotalCycle = np.sum(np.multiply(OneOfEvery, bl_any_particle))
-        #ConcScatCycle = OneOfEvery * np.sum(scat_parts)
+
         ConcScatCycle = np.sum(np.multiply(OneOfEvery, scat_parts))
-        #ConcScatSatCycle = OneOfEvery * np.sum(np.logical_and(scat_parts, incan_sat))
+
         bl_scat_and_incandsat_particle = np.logical_and(scat_parts, incan_sat)
         ConcScatSatCycle = np.sum(np.multiply(OneOfEvery,
                                               bl_scat_and_incandsat_particle))
-        #ConcIncanScatCycle = OneOfEvery * np.sum(np.logical_and(scat_parts, incan_parts))
+
         bl_scat_and_incand_particle = np.logical_and(scat_parts, incan_parts)
         ConcIncanScatCycle = np.sum(np.multiply(OneOfEvery, bl_scat_and_incand_particle))
-        #ConcIncanSatCycle = OneOfEvery * np.sum(np.logical_and(incan_parts, incan_sat))
+
         bl_incandsat_particle = np.logical_and(incan_parts, incan_sat)
         ConcIncanSatCycle = np.sum(np.multiply(OneOfEvery, bl_incandsat_particle))
-        #massAvgScatCycle = OneOfEvery * np.sum(
-        #    ScatMassSO4[np.argwhere(np.logical_and(scat_parts, ~scat_sat))])
+
+
         ind_hg_scat_parts = np.argwhere(np.logical_and(scat_parts, ~scat_sat))
         massAvgScatCycle = np.sum(np.multiply(OneOfEvery[ind_hg_scat_parts],
                                                ScatMassSO4[ind_hg_scat_parts]))
-        #massAvgScatSatCycle = OneOfEvery * np.sum(
-        #    ScatMassSO4[np.argwhere(np.logical_and(scat_parts, scat_sat))])
+
+
         ind_lg_scat_parts = np.argwhere(np.logical_and(scat_parts, scat_sat))
         massAvgScatSatCycle = np.sum(np.multiply(OneOfEvery[ind_lg_scat_parts], 
                                                   ScatMassSO4[ind_lg_scat_parts]))
-        #massAvgIncandCycle = OneOfEvery * np.sum(
-        #    sootMass[np.argwhere(np.logical_and(~incan_sat, incan_parts))])
+
+
         ind_hg_incan_parts = np.argwhere(np.logical_and(~incan_sat, incan_parts))
         massAvgIncandCycle = np.sum(np.multiply(OneOfEvery[ind_hg_incan_parts],
                                                  sootMass[ind_hg_incan_parts]))
-        #massAvgIncandSatCycle = OneOfEvery * np.sum(
-        #    sootMass[np.argwhere(np.logical_and(incan_sat, incan_parts))])
+
+
         ind_lg_incan_parts = np.argwhere(np.logical_and(incan_sat, incan_parts))
         massAvgIncandSatCycle = np.sum(np.multiply(OneOfEvery[ind_lg_incan_parts],
                                                    sootMass[ind_lg_incan_parts]))
@@ -422,6 +433,7 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
         
         if FlowCycle > 0:
             NumConcIncan2[t] = ConcIncanCycle / FlowCycle
+            NumConcIncanBare[t] = ConcBareIncanCycle / FlowCycle
             NumConcIncanSat[t] = ConcIncanSatCycle / FlowCycle
             NumConcIncanScat[t] = ConcIncanScatCycle / FlowCycle
             NumConcScatSat[t] = ConcScatSatCycle / FlowCycle
@@ -471,6 +483,12 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
     NumConcIncan.attrs["long_name"] = "Total number concentration (incandescence)"
     NumConcIncan.attrs["standard_name"] = "incandescence_number_concentration"
     NumConcIncan.attrs["units"] = "cm-3"
+
+    NumConcBareIncan = xr.DataArray(NumConcIncanBare, dims=('time'))
+    NumConcBareIncan.attrs["long_name"] = "Total number concentration (incandescence)"
+    NumConcBareIncan.attrs["standard_name"] = "incandescence_number_concentration"
+    NumConcBareIncan.attrs["units"] = "cm-3"
+
 
     NumConcIncanScat = xr.DataArray(NumConcIncanScat, dims=('time'))
     NumConcIncanScat.attrs["long_name"] = "Number concentration detected by both incadesence and scatering detectors"
@@ -547,6 +565,7 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
                          'num_bins': SpecSizeBins,
                          'DateTimeWaveUTC': time_wave,
                          'NumConcIncan': NumConcIncan,
+                         'NumConcBareIncan': NumConcBareIncan,
                          'NumConcIncanScat': NumConcIncanScat,
                          'NumConcTotal': NumConcTotal,
                          'NumConcScatSat': NumConcScatSat,
