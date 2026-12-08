@@ -280,9 +280,7 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
     NumFracBCSat = np.zeros_like(time_bins[:-1])
     NumConcScat1 = np.zeros_like(time_bins[:-1])
     NumConcIncan2 = np.zeros_like(time_bins[:-1])
-    
     NumConcIncanBare = np.zeros_like(time_bins[:-1])
-    
     NumConcIncanScat = np.zeros_like(time_bins[:-1])
     NumConcIncanSat = np.zeros_like(time_bins[:-1])
     NumConcScatSat = np.zeros_like(time_bins[:-1])
@@ -293,6 +291,7 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
     MassIncand2Sat = np.zeros_like(time_bins[:-1])
     if leo_fits:
         leo_IncandScatNumEnsemble = np.zeros((len(time_bins[:-1]), num_bins, num_bins))
+        leo_NumConc = np.zeros_like(time_bins[:-1])
     
     for t in range(len(time_bins) - 1):
         parts_time = np.logical_and(
@@ -357,6 +356,8 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
             leo_scatter_accept = ~np.isnan(leo_ScatDiaSO4)
             
             the_particles = np.logical_and.reduce((parts_time, incand_accept, leo_scatter_accept))
+            leo_NumConcCycle = np.sum(np.multiply(OneOfEvery, the_particles))
+            
             # Remove oversize particles (incand)
             the_particles = np.logical_and.reduce(
                 (the_particles, SizeIncandOnly < SpecSizeBins[-1] + deltaSize / 2))
@@ -378,9 +379,9 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
         incan_parts = np.logical_and(incand_accept, parts_time)
         bare_incan_parts = np.logical_and(LagTime <= 4, parts_time) 
 
-        ConcIncanCycle = np.sum(np.multiply(OneOfEvery, bare_incan_parts))
+        ConcIncanCycle = np.sum(np.multiply(OneOfEvery, incan_parts))
         
-        ConcBareIncanCycle = np.sum(np.multiply(OneOfEvery, incan_parts))
+        ConcBareIncanCycle = np.sum(np.multiply(OneOfEvery, bare_incan_parts))
 
         bl_any_particle = np.logical_or(incan_parts, scat_parts)
         ConcTotalCycle = np.sum(np.multiply(OneOfEvery, bl_any_particle))
@@ -452,6 +453,7 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
             ScatNumEnsemble[t, :] = ScatNumEnsemble[t, :] / FlowCycle
             ScatMassEnsemble[t, :] = ScatMassEnsemble[t, :] / FlowCycle
             if leo_fits:
+                leo_NumConc[t] = leo_NumConcCycle / FlowCycle
                 leo_IncandScatNumEnsemble[t,:,:] = leo_IncandScatNumEnsemble[t,:,:] / FlowCycle
 
 
@@ -582,6 +584,12 @@ def process_psds(particle_ds, hk_ds, config, deltaSize=0.005, num_bins=199,
                          'ScatNumEnsembleBC': ScatNumEnsembleBC,
                          'NumFracBC': NumFracBC})
     if leo_fits:
+        leo_NumConc = xr.DataArray(leo_NumConc, dims=('time'))
+        leo_NumConc.attrs["long_name"] = "Total number concentration (successful leo-fits)"
+        leo_NumConc.attrs["standard_name"] = "leo_number_concentration"
+        leo_NumConc.attrs["units"] = "cm-3"
+        psd_ds['leo_NumConc'] = leo_NumConc
+        
         coords =  {'time': time, 'incand_bins': SpecSizeBins.values, 'leo_bins': SpecSizeBins.values}
         #Make the DataArray with differently named size dimensions 
         leo_IncandScatNumEnsemble = xr.DataArray(leo_IncandScatNumEnsemble.astype(np.float32), 
